@@ -1,0 +1,366 @@
+:root {
+  --bg: #f2f4f1;
+  --panel: #ffffff;
+  --text: #10231d;
+  --muted: #4d6159;
+  --accent: #0c7f6d;
+  --accent-2: #dd6f2d;
+  --danger: #b42318;
+  --border: #d3ddd8;
+  --editor-bg: #0f1c1b;
+  --editor-text: #d9efe9;
+  --editor-keyword: #58c8ad;
+  --editor-string: #f6b26b;
+  --editor-number: #9ad46f;
+  --editor-comment: #6f8f86;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  color: var(--text);
+  background:
+    radial-gradient(circle at 80% 10%, rgba(12, 127, 109, 0.12), transparent 35%),
+    radial-gradient(circle at 10% 80%, rgba(221, 111, 45, 0.12), transparent 30%),
+    var(--bg);
+  font-family: "Space Grotesk", "Trebuchet MS", "Segoe UI", sans-serif;
+}
+
+h1, h2 {
+  margin: 0;
+  letter-spacing: 0.02em;
+}
+
+h1 {
+  font-size: 1.2rem;
+}
+
+h2 {
+  font-size: 0.95rem;
+}
+
+.small {
+  font-size: 0.82rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 340px 1fr;
+  min-height: 100vh;
+  gap: 12px;
+  padding: 12px;
+}
+
+.sidebar {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.panel {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  background: #fbfdfb;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.schema-wrap {
+  margin-top: 10px;
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.schema-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.schema-table th,
+.schema-table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid #e5ece8;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow: auto;
+  margin-top: 8px;
+}
+
+.list-item {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #fff;
+  padding: 7px;
+  cursor: pointer;
+}
+
+.list-item:hover {
+  border-color: var(--accent);
+}
+
+.workspace {
+  display: grid;
+  grid-template-rows: 390px 1fr;
+  gap: 12px;
+}
+
+.editor-card,
+.output-card {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.editor-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.left-tools {
+  display: flex;
+  gap: 8px;
+}
+
+.run-btn,
+.ghost-btn {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 7px 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.run-btn {
+  background: linear-gradient(120deg, var(--accent), #139780);
+  color: #fff;
+}
+
+.run-btn:hover {
+  filter: brightness(1.03);
+}
+
+.ghost-btn {
+  border-color: var(--border);
+  background: #fff;
+  color: var(--text);
+}
+
+.ghost-btn:hover {
+  border-color: var(--accent);
+}
+
+.error-badge {
+  font-size: 0.85rem;
+  color: var(--danger);
+}
+
+.editor-shell {
+  display: grid;
+  grid-template-columns: 58px 1fr;
+  height: calc(100% - 52px);
+  background: var(--editor-bg);
+}
+
+.line-numbers {
+  overflow: hidden;
+  padding: 10px 8px;
+  color: #89a8a1;
+  text-align: right;
+  font-family: "JetBrains Mono", "Consolas", monospace;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  border-right: 1px solid #21302f;
+}
+
+.line-numbers .ln.error {
+  background: rgba(180, 35, 24, 0.28);
+  color: #ffd1cc;
+  border-radius: 4px;
+  padding-right: 4px;
+}
+
+.editor-layers {
+  position: relative;
+  height: 100%;
+}
+
+.highlight-layer,
+#queryInput {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  outline: none;
+  font-family: "JetBrains Mono", "Consolas", monospace;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  white-space: pre;
+  overflow: auto;
+}
+
+.highlight-layer {
+  color: var(--editor-text);
+  pointer-events: none;
+}
+
+#queryInput {
+  color: transparent;
+  background: transparent;
+  caret-color: #fff;
+  resize: none;
+}
+
+.tok-keyword { color: var(--editor-keyword); font-weight: 700; }
+.tok-string { color: var(--editor-string); }
+.tok-number { color: var(--editor-number); }
+.tok-comment { color: var(--editor-comment); font-style: italic; }
+
+.tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+}
+
+.tab-btn {
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: #f7faf8;
+  padding: 10px 14px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.tab-btn.active {
+  background: #fff;
+  color: var(--accent);
+}
+
+.tab-panel {
+  display: none;
+  height: calc(100% - 43px);
+  padding: 10px;
+}
+
+.tab-panel.active {
+  display: block;
+}
+
+.result-toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.result-toolbar input,
+.result-toolbar select {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 8px;
+}
+
+.result-toolbar input {
+  width: 260px;
+}
+
+.table-wrap {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: auto;
+  max-height: 250px;
+}
+
+#resultTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+#resultTable th,
+#resultTable td {
+  padding: 7px 8px;
+  border-bottom: 1px solid #e8eeeb;
+  white-space: nowrap;
+}
+
+#resultTable th {
+  background: #f8fbf9;
+  position: sticky;
+  top: 0;
+  cursor: pointer;
+}
+
+.pagination {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pre-wrap {
+  white-space: pre-wrap;
+  font-family: "JetBrains Mono", "Consolas", monospace;
+  font-size: 0.86rem;
+  margin: 0;
+  max-height: 360px;
+  overflow: auto;
+}
+
+.file-label {
+  display: inline-block;
+}
+
+.file-label input {
+  display: none;
+}
+
+.file-label span {
+  display: inline-block;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+
+.file-label span:hover {
+  border-color: var(--accent);
+}
+
+@media (max-width: 1100px) {
+  .app-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .workspace {
+    grid-template-rows: 430px 1fr;
+  }
+}

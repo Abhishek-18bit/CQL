@@ -71,6 +71,28 @@ python compiler.py examples/query1.sql --show-tokens
 python compiler.py examples/query2.sql -c employees.csv --run
 ```
 
+## Web UI (New)
+
+You can now run a browser-based SQL workspace with:
+
+- SQL editor with syntax highlighting and error line/column marker
+- CSV upload + schema preview (column names and inferred types)
+- Run output tabs: Results, Errors, Generated Python, AST, Tokens
+- Result table sorting, filtering, pagination, CSV export
+- Query history and saved snippets (stored in browser local storage)
+
+Start the web app:
+
+```bash
+python web_app.py
+```
+
+Then open:
+
+```text
+http://127.0.0.1:8000
+```
+
 ## Query Syntax
 
 ### SELECT Statement

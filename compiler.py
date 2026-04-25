@@ -6,7 +6,6 @@ Compiles SQL-like queries for CSV files into executable Python code
 
 import argparse
 import sys
-from pathlib import Path
 
 from lexer import Lexer
 from parser import Parser
@@ -32,7 +31,7 @@ def compile_query(query_string: str, csv_file: str = None, output_file: str = No
     
     try:
         # Step 1: Lexical Analysis
-        print("🔍 Step 1: Lexical Analysis...")
+        print("[1/4] Lexical Analysis...")
         lexer = Lexer(query_string)
         tokens = lexer.tokenize()
         
@@ -42,10 +41,10 @@ def compile_query(query_string: str, csv_file: str = None, output_file: str = No
                 print(f"  {token}")
             print()
         
-        print(f"✓ Generated {len(tokens)} tokens")
+        print(f"[OK] Generated {len(tokens)} tokens")
         
         # Step 2: Parsing
-        print("\n🔍 Step 2: Parsing...")
+        print("\n[2/4] Parsing...")
         parser = Parser(tokens)
         ast = parser.parse()
         
@@ -54,32 +53,32 @@ def compile_query(query_string: str, csv_file: str = None, output_file: str = No
             print(ast_to_string(ast))
             print()
         
-        print("✓ Built Abstract Syntax Tree")
+        print("[OK] Built Abstract Syntax Tree")
         
         # Step 3: Semantic Analysis
-        print("\n🔍 Step 3: Semantic Analysis...")
+        print("\n[3/4] Semantic Analysis...")
         analyzer = SemanticAnalyzer(ast, csv_file)
         
         if not analyzer.analyze():
-            print("\n❌ Semantic errors found:")
+            print("\n[ERROR] Semantic errors found:")
             for error in analyzer.get_errors():
-                print(f"  • {error}")
+                print(f"  - {error}")
             return False
         
-        print("✓ Query is semantically valid")
+        print("[OK] Query is semantically valid")
         
         # Step 4: Code Generation
-        print("\n🔍 Step 4: Code Generation...")
+        print("\n[4/4] Code Generation...")
         generator = PythonCodeGenerator(ast)
         python_code = generator.generate()
         
-        print("✓ Generated Python code")
+        print("[OK] Generated Python code")
         
         # Save or display code
         if output_file:
-            with open(output_file, 'w') as f:
+            with open(output_file, 'w', encoding='utf-8') as f:
                 f.write(python_code)
-            print(f"\n💾 Saved generated code to: {output_file}")
+            print(f"\n[OK] Saved generated code to: {output_file}")
         else:
             print("\n" + "=" * 70)
             print("Generated Python Code:")
@@ -89,7 +88,7 @@ def compile_query(query_string: str, csv_file: str = None, output_file: str = No
         
         # Run immediately if requested
         if run_immediately:
-            print("\n▶️  Executing generated code...\n")
+            print("\n[RUN] Executing generated code...\n")
             print("-" * 70)
             # Create a namespace with necessary imports
             import csv
@@ -106,7 +105,7 @@ def compile_query(query_string: str, csv_file: str = None, output_file: str = No
         return True
     
     except Exception as e:
-        print(f"\n❌ Compilation error: {e}")
+        print(f"\n[ERROR] Compilation error: {e}")
         import traceback
         traceback.print_exc()
         return False
@@ -178,17 +177,17 @@ Examples:
         query_string = args.query
     elif args.query_file:
         try:
-            with open(args.query_file, 'r') as f:
+            with open(args.query_file, 'r', encoding='utf-8') as f:
                 query_string = f.read()
         except FileNotFoundError:
-            print(f"❌ Error: Query file not found: {args.query_file}")
+            print(f"[ERROR] Query file not found: {args.query_file}")
             return 1
     else:
         parser.print_help()
         return 1
     
     # Compile the query
-    print("🚀 CSV Query Compiler")
+    print("CSV Query Compiler")
     print("=" * 70)
     print(f"Query: {query_string.strip()[:100]}...")
     print("=" * 70)
@@ -203,10 +202,10 @@ Examples:
     )
     
     if success:
-        print("\n✅ Compilation successful!")
+        print("\n[OK] Compilation successful!")
         return 0
     else:
-        print("\n❌ Compilation failed!")
+        print("\n[ERROR] Compilation failed!")
         return 1
 
 

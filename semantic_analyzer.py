@@ -4,9 +4,8 @@ Validates queries and performs type checking
 """
 
 import csv
-from typing import Set, Dict, List, Optional
+from typing import Set, List, Optional
 from ast_nodes import *
-from pathlib import Path
 
 
 class SemanticAnalyzer:
@@ -15,7 +14,7 @@ class SemanticAnalyzer:
         self.csv_path = csv_path
         self.available_columns: Set[str] = set()
         self.has_aggregates = False
-        self.non_aggregate_columns: Set[str] = set()
+        self.select_aliases: Set[str] = set()
         self.errors: List[str] = []
         
         # Load CSV headers if path provided
@@ -38,6 +37,8 @@ class SemanticAnalyzer:
     def analyze(self) -> bool:
         """Run semantic analysis on the query"""
         self.errors = []
+        self.has_aggregates = False
+        self.select_aliases = set()
         
         # Check if we have column information
         if not self.available_columns and self.csv_path:
@@ -70,11 +71,18 @@ class SemanticAnalyzer:
         if self.query.group_by:
             self.validate_group_by_constraints()
         
+        # Validate aggregate queries without GROUP BY
+        if self.has_aggregates and not self.query.group_by:
+            self.validate_aggregate_without_group_by()
+        
         return len(self.errors) == 0
     
     def analyze_select_columns(self):
         """Analyze SELECT column list"""
         for col_ref in self.query.columns:
+            if col_ref.alias:
+                self.select_aliases.add(col_ref.alias)
+
             # Check for SELECT *
             if isinstance(col_ref.expr, Identifier) and col_ref.expr.name == '*':
                 if len(self.query.columns) > 1:
@@ -116,6 +124,41 @@ class SemanticAnalyzer:
                             f"Column '{col}' must appear in GROUP BY clause or be used in aggregate function"
                         )
     
+    def validate_aggregate_without_group_by(self):
+        """
+        Validate global aggregate queries.
+        SQL-style semantics require every selected column reference to be aggregated.
+        """
+        for col_ref in self.query.columns:
+            expr = col_ref.expr
+
+            if isinstance(expr, Identifier) and expr.name == '*':
+                continue
+
+            if not self.contains_aggregate(expr):
+                col_refs = self.get_column_references(expr)
+                if col_refs:
+                    col_list = ", ".join(sorted(col_refs))
+                    self.errors.append(
+                        "When using aggregate functions without GROUP BY, "
+                        f"SELECT expression cannot reference raw columns: {col_list}"
+                    )
+        
+        if self.query.order_by:
+            for order_clause in self.query.order_by:
+                if (isinstance(order_clause.expr, Identifier) and
+                        order_clause.expr.name in self.select_aliases):
+                    continue
+
+                if not self.contains_aggregate(order_clause.expr):
+                    col_refs = self.get_column_references(order_clause.expr)
+                    if col_refs:
+                        col_list = ", ".join(sorted(col_refs))
+                        self.errors.append(
+                            "When using aggregate functions without GROUP BY, "
+                            f"ORDER BY expression cannot reference raw columns: {col_list}"
+                        )
+    
     def analyze_expression(self, expr: ASTNode, allow_aggregates: bool):
         """Analyze an expression"""
         if isinstance(expr, Number) or isinstance(expr, String):
@@ -124,7 +167,8 @@ class SemanticAnalyzer:
         elif isinstance(expr, Identifier):
             # Check if column exists (if we have column info)
             if self.available_columns and expr.name != '*':
-                if expr.name not in self.available_columns:
+                if (expr.name not in self.available_columns and
+                        expr.name not in self.select_aliases):
                     self.errors.append(f"Unknown column: {expr.name}")
         
         elif isinstance(expr, BinaryOperation):

@@ -42,6 +42,8 @@ class PythonCodeGenerator:
         # Generate query execution code
         if self.query.group_by:
             self.generate_grouped_query()
+        elif self.query_has_aggregates():
+            self.generate_global_aggregate_query()
         else:
             self.generate_simple_query()
         
@@ -55,6 +57,26 @@ class PythonCodeGenerator:
         self.indent_level -= 1
         
         return "\n".join(self.code_lines)
+    
+    def query_has_aggregates(self) -> bool:
+        """Check if query contains aggregate functions."""
+        for col_ref in self.query.columns:
+            if self.find_aggregates(col_ref.expr):
+                return True
+        
+        if self.query.having and self.find_aggregates(self.query.having):
+            return True
+        
+        if self.query.order_by:
+            for order in self.query.order_by:
+                if self.find_aggregates(order.expr):
+                    return True
+        
+        return False
+    
+    def get_output_column_name(self, col_ref: ColumnRef) -> str:
+        """Resolve output column name from alias or expression."""
+        return col_ref.alias if col_ref.alias else self.get_column_name(col_ref.expr)
     
     def generate_simple_query(self):
         """Generate code for queries without GROUP BY"""
@@ -92,7 +114,7 @@ class PythonCodeGenerator:
         self.indent_level += 1
         
         for i, col_ref in enumerate(self.query.columns):
-            col_name = col_ref.alias if col_ref.alias else self.get_column_name(col_ref.expr)
+            col_name = self.get_output_column_name(col_ref)
             col_expr = self.generate_expression(col_ref.expr)
             comma = "," if i < len(self.query.columns) - 1 else ""
             self.add_line(f"'{col_name}': {col_expr}{comma}")
@@ -113,6 +135,52 @@ class PythonCodeGenerator:
         self.add_line()
         
         # Generate output code
+        self.generate_output_code()
+    
+    def generate_global_aggregate_query(self):
+        """Generate code for aggregate queries without GROUP BY (single global group)."""
+        self.add_line(f"with open('{self.query.from_table}', 'r', encoding='utf-8') as f:")
+        self.indent_level += 1
+        self.add_line("reader = csv.DictReader(f)")
+        self.add_line("filtered_rows = []")
+        self.add_line()
+        
+        self.add_line("for row in reader:")
+        self.indent_level += 1
+        
+        if self.query.where:
+            where_code = self.generate_expression(self.query.where)
+            self.add_line(f"if {where_code}:")
+            self.indent_level += 1
+            self.add_line("filtered_rows.append(row)")
+            self.indent_level -= 1
+        else:
+            self.add_line("filtered_rows.append(row)")
+        
+        self.indent_level -= 1
+        self.indent_level -= 1
+        self.add_line()
+        
+        self.add_line("# Compute global aggregates")
+        self.add_line("group_rows = filtered_rows")
+        self.add_line("results = []")
+        self.add_line()
+        
+        self.generate_aggregate_computations()
+        self.add_line()
+        
+        self.add_line("result_row = {")
+        self.indent_level += 1
+        for i, col_ref in enumerate(self.query.columns):
+            col_name = self.get_output_column_name(col_ref)
+            col_expr = self.generate_aggregate_expression(col_ref.expr)
+            comma = "," if i < len(self.query.columns) - 1 else ""
+            self.add_line(f"'{col_name}': {col_expr}{comma}")
+        self.indent_level -= 1
+        self.add_line("}")
+        self.add_line("results.append(result_row)")
+        self.add_line()
+        
         self.generate_output_code()
     
     def generate_grouped_query(self):
@@ -192,7 +260,7 @@ class PythonCodeGenerator:
         self.indent_level += 1
         
         for i, col_ref in enumerate(self.query.columns):
-            col_name = col_ref.alias if col_ref.alias else self.get_column_name(col_ref.expr)
+            col_name = self.get_output_column_name(col_ref)
             col_expr = self.generate_aggregate_expression(col_ref.expr)
             comma = "," if i < len(self.query.columns) - 1 else ""
             self.add_line(f"'{col_name}': {col_expr}{comma}")
@@ -291,17 +359,16 @@ class PythonCodeGenerator:
             # Find the aggregate index
             aggregates = self.collect_aggregates(self.query)
             for i, agg in enumerate(aggregates):
-                if (agg.name == expr.name and 
-                    len(agg.args) == len(expr.args)):
-                    # Simple comparison - could be more sophisticated
+                if agg.name == expr.name and agg.args == expr.args:
                     return f"agg_{i}"
             return "None"
         
         elif isinstance(expr, Identifier):
             # Check if it's a GROUP BY column
-            for i, group_expr in enumerate(self.query.group_by):
-                if isinstance(group_expr, Identifier) and group_expr.name == expr.name:
-                    return f"group_val_{i}"
+            if self.query.group_by:
+                for i, group_expr in enumerate(self.query.group_by):
+                    if isinstance(group_expr, Identifier) and group_expr.name == expr.name:
+                        return f"group_val_{i}"
             return self.generate_expression(expr)
         
         elif isinstance(expr, BinaryOperation):
@@ -341,17 +408,28 @@ class PythonCodeGenerator:
         # Apply ORDER BY
         if self.query.order_by:
             self.add_line("# Sort results")
+            self.add_line("def _sort_value(value):")
+            self.indent_level += 1
+            self.add_line("try:")
+            self.indent_level += 1
+            self.add_line("return (0, float(value))")
+            self.indent_level -= 1
+            self.add_line("except (TypeError, ValueError):")
+            self.indent_level += 1
+            self.add_line("return (1, str(value).lower())")
+            self.indent_level -= 1
+            self.indent_level -= 1
             
             # Build sort key function
             sort_keys = []
             for order in self.query.order_by:
-                col_name = self.get_column_name(order.expr)
+                col_name = self.resolve_order_by_column_name(order.expr)
                 reverse = not order.ascending
                 sort_keys.append((col_name, reverse))
             
             # Multi-column sort
             for col_name, reverse in reversed(sort_keys):
-                self.add_line(f"results.sort(key=lambda x: float(x.get('{col_name}', 0) or 0), reverse={reverse})")
+                self.add_line(f"results.sort(key=lambda x: _sort_value(x.get('{col_name}', '')), reverse={reverse})")
             self.add_line()
         
         # Apply LIMIT
@@ -430,6 +508,22 @@ class PythonCodeGenerator:
                 return "None"
         
         return "None"
+    
+    def resolve_order_by_column_name(self, order_expr: ASTNode) -> str:
+        """
+        Resolve ORDER BY expression to an output column key.
+        Prefers explicit SELECT aliases and exact expression matches.
+        """
+        for col_ref in self.query.columns:
+            output_name = self.get_output_column_name(col_ref)
+            
+            if col_ref.expr == order_expr:
+                return output_name
+            
+            if isinstance(order_expr, Identifier) and col_ref.alias == order_expr.name:
+                return output_name
+        
+        return self.get_column_name(order_expr)
     
     def get_column_name(self, expr: ASTNode) -> str:
         """Get a display name for a column expression"""

@@ -127,7 +127,7 @@ SELECT
     age,
     salary * 1.1 as raised_salary
 FROM employees.csv
-WHERE age BETWEEN 25 AND 35
+WHERE age >= 25 AND age <= 35
 ORDER BY age
 ```
 

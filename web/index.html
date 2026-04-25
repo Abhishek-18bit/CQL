@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CSV Query Studio</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <h1>CSV Query Studio</h1>
+      <p class="muted">SQL workspace for your compiler</p>
+
+      <section class="panel">
+        <h2>Dataset</h2>
+        <label class="file-label">
+          <input id="csvFileInput" type="file" accept=".csv,text/csv">
+          <span>Upload CSV</span>
+        </label>
+        <div id="datasetInfo" class="muted small">No CSV uploaded. Query will use file from project root.</div>
+        <div class="schema-wrap">
+          <table class="schema-table">
+            <thead>
+              <tr>
+                <th>Column</th>
+                <th>Type</th>
+                <th>Null %</th>
+              </tr>
+            </thead>
+            <tbody id="schemaBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Saved Snippets</h2>
+          <button id="saveSnippetBtn" class="ghost-btn">Save Current</button>
+        </div>
+        <div id="snippetList" class="list"></div>
+      </section>
+
+      <section class="panel">
+        <h2>History</h2>
+        <div id="historyList" class="list"></div>
+      </section>
+    </aside>
+
+    <main class="workspace">
+      <section class="editor-card">
+        <div class="editor-toolbar">
+          <div class="left-tools">
+            <button id="runBtn" class="run-btn">Run Query</button>
+            <button id="clearErrorsBtn" class="ghost-btn">Clear Marker</button>
+          </div>
+          <div id="errorBadge" class="error-badge"></div>
+        </div>
+
+        <div class="editor-shell">
+          <div id="lineNumbers" class="line-numbers"></div>
+          <div class="editor-layers">
+            <pre id="highlightLayer" class="highlight-layer"></pre>
+            <textarea id="queryInput" spellcheck="false"></textarea>
+          </div>
+        </div>
+      </section>
+
+      <section class="output-card">
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="resultsTab">Results</button>
+          <button class="tab-btn" data-tab="errorsTab">Errors</button>
+          <button class="tab-btn" data-tab="codeTab">Generated Python</button>
+          <button class="tab-btn" data-tab="astTab">AST</button>
+          <button class="tab-btn" data-tab="tokensTab">Tokens</button>
+        </div>
+
+        <div class="tab-panel active" id="resultsTab">
+          <div class="result-toolbar">
+            <input id="resultFilter" type="text" placeholder="Filter rows">
+            <select id="pageSizeSelect">
+              <option value="5">5 / page</option>
+              <option value="10" selected>10 / page</option>
+              <option value="25">25 / page</option>
+              <option value="50">50 / page</option>
+            </select>
+            <button id="exportCsvBtn" class="ghost-btn">Export CSV</button>
+          </div>
+          <div class="table-wrap">
+            <table id="resultTable">
+              <thead id="resultHead"></thead>
+              <tbody id="resultBody"></tbody>
+            </table>
+          </div>
+          <div class="pagination">
+            <button id="prevPageBtn" class="ghost-btn">Prev</button>
+            <span id="pageInfo"></span>
+            <button id="nextPageBtn" class="ghost-btn">Next</button>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="errorsTab">
+          <div id="errorsList" class="pre-wrap muted">No errors</div>
+        </div>
+
+        <div class="tab-panel" id="codeTab">
+          <pre id="generatedCode" class="pre-wrap"></pre>
+        </div>
+
+        <div class="tab-panel" id="astTab">
+          <pre id="astOutput" class="pre-wrap"></pre>
+        </div>
+
+        <div class="tab-panel" id="tokensTab">
+          <pre id="tokensOutput" class="pre-wrap"></pre>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
