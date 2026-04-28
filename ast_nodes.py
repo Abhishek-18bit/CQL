@@ -122,6 +122,27 @@ class SelectQuery(ASTNode):
     distinct: bool = False  # DISTINCT flag
 
 
+@dataclass
+class ColumnDefinition(ASTNode):
+    """CREATE TABLE column definition"""
+    name: str
+    data_type: str
+
+
+@dataclass
+class CreateTableQuery(ASTNode):
+    """CREATE TABLE statement"""
+    table_name: str
+    columns: List[ColumnDefinition]
+
+
+@dataclass
+class InsertQuery(ASTNode):
+    """INSERT INTO ... VALUES ... statement"""
+    table_name: str
+    values: List[ASTNode]
+
+
 def ast_to_string(node: ASTNode, indent: int = 0) -> str:
     """Convert AST to readable string representation"""
     prefix = "  " * indent
@@ -194,6 +215,25 @@ def ast_to_string(node: ASTNode, indent: int = 0) -> str:
         if node.limit:
             result += f"{prefix}  LIMIT: {node.limit}\n"
         
+        return result.rstrip()
+    
+    elif isinstance(node, ColumnDefinition):
+        return f"{prefix}ColumnDefinition({node.name} {node.data_type})"
+    
+    elif isinstance(node, CreateTableQuery):
+        result = f"{prefix}CreateTableQuery\n"
+        result += f"{prefix}  TABLE: {node.table_name}\n"
+        result += f"{prefix}  COLUMNS:\n"
+        for col in node.columns:
+            result += ast_to_string(col, indent + 2) + "\n"
+        return result.rstrip()
+    
+    elif isinstance(node, InsertQuery):
+        result = f"{prefix}InsertQuery\n"
+        result += f"{prefix}  INTO: {node.table_name}\n"
+        result += f"{prefix}  VALUES:\n"
+        for value in node.values:
+            result += ast_to_string(value, indent + 2) + "\n"
         return result.rstrip()
     
     return f"{prefix}Unknown({type(node).__name__})"

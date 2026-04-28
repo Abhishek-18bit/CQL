@@ -10,21 +10,22 @@ import csv
 import io
 import json
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, is_dataclass
+from enum import Enum
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
-from ast_nodes import SelectQuery, ast_to_string
+from ast_nodes import CreateTableQuery, InsertQuery, SelectQuery, ast_to_string
 from code_generator import PythonCodeGenerator
 from lexer import Lexer
 from parser import Parser
 from semantic_analyzer import SemanticAnalyzer
+from table_store import create_table, insert_into, resolve_select_source
 
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -39,10 +40,13 @@ class CompilerResponse:
     errors: list[dict[str, Any]]
     tokens: list[str]
     ast: str
+    ast_tree: Any
     generated_code: str
     headers: list[str]
     rows: list[dict[str, str]]
     raw_output: str
+    statement_count: int
+    statements: list[dict[str, Any]]
 
     def to_json(self) -> bytes:
         return json.dumps(
@@ -51,12 +55,35 @@ class CompilerResponse:
                 "errors": self.errors,
                 "tokens": self.tokens,
                 "ast": self.ast,
+                "ast_tree": self.ast_tree,
                 "generated_code": self.generated_code,
                 "headers": self.headers,
                 "rows": self.rows,
                 "raw_output": self.raw_output,
+                "statement_count": self.statement_count,
+                "statements": self.statements,
             }
         ).encode("utf-8")
+
+
+def _serialize_ast(node: Any) -> Any:
+    """Convert AST dataclass objects to JSON-safe nested structures."""
+    if is_dataclass(node):
+        result: dict[str, Any] = {"__type__": node.__class__.__name__}
+        for field in fields(node):
+            result[field.name] = _serialize_ast(getattr(node, field.name))
+        return result
+    if isinstance(node, Enum):
+        return node.value
+    if isinstance(node, list):
+        return [_serialize_ast(item) for item in node]
+    if isinstance(node, tuple):
+        return [_serialize_ast(item) for item in node]
+    if isinstance(node, dict):
+        return {str(key): _serialize_ast(value) for key, value in node.items()}
+    if node is None or isinstance(node, (str, int, float, bool)):
+        return node
+    return str(node)
 
 
 def _extract_error_position(message: str) -> tuple[int | None, int | None]:
@@ -90,25 +117,21 @@ def _parse_csv_output(stdout_text: str) -> tuple[list[str], list[dict[str, str]]
     return list(reader.fieldnames), rows
 
 
-def _prepare_csv_file(
+def _prepare_select_source(
     temp_dir: Path, query: SelectQuery, uploaded_csv_content: str | None
 ) -> Path:
-    safe_from_table = Path(query.from_table).name
-    query.from_table = safe_from_table
-    csv_target = temp_dir / safe_from_table
-
-    if uploaded_csv_content:
+    if uploaded_csv_content is not None:
+        source_name = Path(query.from_table).name
+        if not source_name.lower().endswith(".csv"):
+            source_name = f"{source_name}.csv"
+        csv_target = temp_dir / source_name
         csv_target.write_text(uploaded_csv_content, encoding="utf-8")
+        query.from_table = csv_target.as_posix()
         return csv_target
-
-    project_csv = ROOT_DIR / safe_from_table
-    if project_csv.exists():
-        shutil.copy2(project_csv, csv_target)
-        return csv_target
-
-    raise FileNotFoundError(
-        f"CSV source '{safe_from_table}' was not found. Upload a CSV file or add it to the project root."
-    )
+    
+    resolved = resolve_select_source(ROOT_DIR, query.from_table)
+    query.from_table = resolved.as_posix()
+    return resolved
 
 
 def _run_generated_python(temp_dir: Path, generated_code: str) -> tuple[str, str, int]:
@@ -132,15 +155,16 @@ def compile_and_run_query(query_text: str, uploaded_csv_content: str | None) -> 
             errors=[_build_error("input", "Query is empty.")],
             tokens=[],
             ast="",
+            ast_tree=None,
             generated_code="",
             headers=[],
             rows=[],
             raw_output="",
+            statement_count=0,
+            statements=[],
         )
 
     tokens: list[str] = []
-    ast_text = ""
-    generated_code = ""
     errors: list[dict[str, Any]] = []
 
     try:
@@ -149,53 +173,305 @@ def compile_and_run_query(query_text: str, uploaded_csv_content: str | None) -> 
         tokens = [repr(token) for token in token_objects]
     except Exception as exc:
         errors.append(_build_error("lexer", str(exc)))
-        return CompilerResponse(False, errors, tokens, ast_text, generated_code, [], [], "")
+        return CompilerResponse(
+            ok=False,
+            errors=errors,
+            tokens=tokens,
+            ast="",
+            ast_tree=None,
+            generated_code="",
+            headers=[],
+            rows=[],
+            raw_output="",
+            statement_count=0,
+            statements=[],
+        )
 
     try:
         parser = Parser(token_objects)
-        query_ast = parser.parse()
-        ast_text = ast_to_string(query_ast)
+        query_asts = parser.parse_script()
     except Exception as exc:
         errors.append(_build_error("parser", str(exc)))
-        return CompilerResponse(False, errors, tokens, ast_text, generated_code, [], [], "")
-
-    with tempfile.TemporaryDirectory(prefix="csv_query_web_") as tmp:
-        temp_dir = Path(tmp)
-        try:
-            csv_path = _prepare_csv_file(temp_dir, query_ast, uploaded_csv_content)
-        except Exception as exc:
-            errors.append(_build_error("input", str(exc)))
-            return CompilerResponse(False, errors, tokens, ast_text, generated_code, [], [], "")
-
-        analyzer = SemanticAnalyzer(query_ast, str(csv_path))
-        if not analyzer.analyze():
-            for err in analyzer.get_errors():
-                errors.append(_build_error("semantic", err))
-            return CompilerResponse(False, errors, tokens, ast_text, generated_code, [], [], "")
-
-        try:
-            generator = PythonCodeGenerator(query_ast)
-            generated_code = generator.generate()
-        except Exception as exc:
-            errors.append(_build_error("codegen", str(exc)))
-            return CompilerResponse(False, errors, tokens, ast_text, generated_code, [], [], "")
-
-        try:
-            stdout_text, stderr_text, return_code = _run_generated_python(temp_dir, generated_code)
-        except subprocess.TimeoutExpired:
-            errors.append(_build_error("runtime", "Generated query timed out after 8 seconds."))
-            return CompilerResponse(False, errors, tokens, ast_text, generated_code, [], [], "")
-        except Exception as exc:
-            errors.append(_build_error("runtime", str(exc)))
-            return CompilerResponse(False, errors, tokens, ast_text, generated_code, [], [], "")
-
-    if return_code != 0:
-        message = stderr_text.strip() or f"Generated script failed with exit code {return_code}."
-        errors.append(_build_error("runtime", message))
-        return CompilerResponse(False, errors, tokens, ast_text, generated_code, [], [], stdout_text)
-
-    headers, rows = _parse_csv_output(stdout_text)
-    return CompilerResponse(True, errors, tokens, ast_text, generated_code, headers, rows, stdout_text)
+        return CompilerResponse(
+            ok=False,
+            errors=errors,
+            tokens=tokens,
+            ast="",
+            ast_tree=None,
+            generated_code="",
+            headers=[],
+            rows=[],
+            raw_output="",
+            statement_count=0,
+            statements=[],
+        )
+    
+    if not query_asts:
+        errors.append(_build_error("parser", "No query found."))
+        return CompilerResponse(
+            ok=False,
+            errors=errors,
+            tokens=tokens,
+            ast="",
+            ast_tree=None,
+            generated_code="",
+            headers=[],
+            rows=[],
+            raw_output="",
+            statement_count=0,
+            statements=[],
+        )
+    
+    statements: list[dict[str, Any]] = []
+    
+    for idx, statement in enumerate(query_asts, 1):
+        ast_text = ast_to_string(statement)
+        ast_tree = _serialize_ast(statement)
+        generated_code = ""
+        statement_errors: list[dict[str, Any]] = []
+        headers: list[str] = []
+        rows: list[dict[str, str]] = []
+        raw_output = ""
+        ok = False
+        
+        # CREATE TABLE
+        if isinstance(statement, CreateTableQuery):
+            try:
+                message = create_table(ROOT_DIR, statement.table_name, statement.columns)
+                headers = ["status"]
+                rows = [{"status": message}]
+                raw_output = message
+                ok = True
+            except Exception as exc:
+                statement_errors.append(_build_error("runtime", str(exc)))
+            statements.append(
+                {
+                    "index": idx,
+                    "ok": ok,
+                    "errors": statement_errors,
+                    "ast": ast_text,
+                    "ast_tree": ast_tree,
+                    "generated_code": generated_code,
+                    "headers": headers,
+                    "rows": rows,
+                    "raw_output": raw_output,
+                }
+            )
+            if not ok:
+                break
+            continue
+        
+        # INSERT INTO
+        if isinstance(statement, InsertQuery):
+            try:
+                message = insert_into(ROOT_DIR, statement.table_name, statement.values)
+                headers = ["status"]
+                rows = [{"status": message}]
+                raw_output = message
+                ok = True
+            except Exception as exc:
+                statement_errors.append(_build_error("runtime", str(exc)))
+            statements.append(
+                {
+                    "index": idx,
+                    "ok": ok,
+                    "errors": statement_errors,
+                    "ast": ast_text,
+                    "ast_tree": ast_tree,
+                    "generated_code": generated_code,
+                    "headers": headers,
+                    "rows": rows,
+                    "raw_output": raw_output,
+                }
+            )
+            if not ok:
+                break
+            continue
+        
+        # SELECT
+        if not isinstance(statement, SelectQuery):
+            statement_errors.append(
+                _build_error("runtime", f"Unsupported statement type: {type(statement).__name__}")
+            )
+            statements.append(
+                {
+                    "index": idx,
+                    "ok": False,
+                    "errors": statement_errors,
+                    "ast": ast_text,
+                    "ast_tree": ast_tree,
+                    "generated_code": generated_code,
+                    "headers": headers,
+                    "rows": rows,
+                    "raw_output": raw_output,
+                }
+            )
+            break
+        
+        with tempfile.TemporaryDirectory(prefix="csv_query_web_") as tmp:
+            temp_dir = Path(tmp)
+            try:
+                csv_path = _prepare_select_source(temp_dir, statement, uploaded_csv_content)
+            except Exception as exc:
+                statement_errors.append(_build_error("input", str(exc)))
+                statements.append(
+                    {
+                        "index": idx,
+                        "ok": False,
+                        "errors": statement_errors,
+                        "ast": ast_text,
+                        "ast_tree": ast_tree,
+                        "generated_code": generated_code,
+                        "headers": headers,
+                        "rows": rows,
+                        "raw_output": raw_output,
+                    }
+                )
+                break
+            
+            analyzer = SemanticAnalyzer(statement, str(csv_path))
+            if not analyzer.analyze():
+                for err in analyzer.get_errors():
+                    statement_errors.append(_build_error("semantic", err))
+                statements.append(
+                    {
+                        "index": idx,
+                        "ok": False,
+                        "errors": statement_errors,
+                        "ast": ast_text,
+                        "ast_tree": ast_tree,
+                        "generated_code": generated_code,
+                        "headers": headers,
+                        "rows": rows,
+                        "raw_output": raw_output,
+                    }
+                )
+                break
+            
+            try:
+                generator = PythonCodeGenerator(statement)
+                generated_code = generator.generate()
+            except Exception as exc:
+                statement_errors.append(_build_error("codegen", str(exc)))
+                statements.append(
+                    {
+                        "index": idx,
+                        "ok": False,
+                        "errors": statement_errors,
+                        "ast": ast_text,
+                        "ast_tree": ast_tree,
+                        "generated_code": generated_code,
+                        "headers": headers,
+                        "rows": rows,
+                        "raw_output": raw_output,
+                    }
+                )
+                break
+            
+            try:
+                stdout_text, stderr_text, return_code = _run_generated_python(temp_dir, generated_code)
+            except subprocess.TimeoutExpired:
+                statement_errors.append(_build_error("runtime", "Generated query timed out after 8 seconds."))
+                statements.append(
+                    {
+                        "index": idx,
+                        "ok": False,
+                        "errors": statement_errors,
+                        "ast": ast_text,
+                        "ast_tree": ast_tree,
+                        "generated_code": generated_code,
+                        "headers": headers,
+                        "rows": rows,
+                        "raw_output": raw_output,
+                    }
+                )
+                break
+            except Exception as exc:
+                statement_errors.append(_build_error("runtime", str(exc)))
+                statements.append(
+                    {
+                        "index": idx,
+                        "ok": False,
+                        "errors": statement_errors,
+                        "ast": ast_text,
+                        "ast_tree": ast_tree,
+                        "generated_code": generated_code,
+                        "headers": headers,
+                        "rows": rows,
+                        "raw_output": raw_output,
+                    }
+                )
+                break
+        
+        if return_code != 0:
+            message = stderr_text.strip() or f"Generated script failed with exit code {return_code}."
+            statement_errors.append(_build_error("runtime", message))
+            raw_output = stdout_text
+            statements.append(
+                {
+                    "index": idx,
+                    "ok": False,
+                    "errors": statement_errors,
+                    "ast": ast_text,
+                    "ast_tree": ast_tree,
+                    "generated_code": generated_code,
+                    "headers": headers,
+                    "rows": rows,
+                    "raw_output": raw_output,
+                }
+            )
+            break
+        
+        raw_output = stdout_text
+        headers, rows = _parse_csv_output(stdout_text)
+        ok = True
+        statements.append(
+            {
+                "index": idx,
+                "ok": ok,
+                "errors": statement_errors,
+                "ast": ast_text,
+                "ast_tree": ast_tree,
+                "generated_code": generated_code,
+                "headers": headers,
+                "rows": rows,
+                "raw_output": raw_output,
+            }
+        )
+    
+    overall_ok = len(statements) == len(query_asts) and all(stmt["ok"] for stmt in statements)
+    first_statement = statements[0] if statements else None
+    first_failed = next((stmt for stmt in statements if not stmt["ok"]), None)
+    top_errors = first_failed["errors"] if first_failed else []
+    
+    if first_statement:
+        ast = first_statement["ast"]
+        ast_tree = first_statement["ast_tree"]
+        generated_code = first_statement["generated_code"]
+        headers = first_statement["headers"]
+        rows = first_statement["rows"]
+        raw_output = first_statement["raw_output"]
+    else:
+        ast = ""
+        ast_tree = None
+        generated_code = ""
+        headers = []
+        rows = []
+        raw_output = ""
+    
+    return CompilerResponse(
+        ok=overall_ok,
+        errors=top_errors,
+        tokens=tokens,
+        ast=ast,
+        ast_tree=ast_tree,
+        generated_code=generated_code,
+        headers=headers,
+        rows=rows,
+        raw_output=raw_output,
+        statement_count=len(statements),
+        statements=statements,
+    )
 
 
 class WebHandler(BaseHTTPRequestHandler):

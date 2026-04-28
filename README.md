@@ -99,13 +99,62 @@ http://127.0.0.1:8000
 
 ```sql
 SELECT column1, column2, ...
-FROM file.csv
+FROM file.csv | table_name
 [WHERE condition]
 [GROUP BY column1, column2, ...]
 [HAVING condition]
 [ORDER BY column1 [ASC|DESC], ...]
 [LIMIT n]
 ```
+
+### Multiple Queries In One Run
+
+You can execute multiple statements by separating them with semicolons:
+
+```sql
+SELECT name FROM employees.csv LIMIT 3;
+SELECT department, COUNT(*) as c
+FROM employees.csv
+GROUP BY department
+ORDER BY c DESC;
+```
+
+This works in both:
+- CLI (`python compiler.py -q "..." --run`)
+- Web UI (`python web_app.py`, then run semicolon-separated statements)
+
+### CREATE TABLE Statement
+
+```sql
+CREATE TABLE employees_local (
+  id INT,
+  name TEXT,
+  salary FLOAT
+);
+```
+
+Creates:
+- `data/tables/employees_local.csv`
+- `data/tables/employees_local.meta.json`
+
+### INSERT INTO Statement
+
+```sql
+INSERT INTO employees_local VALUES (1, 'Aman', 50000);
+INSERT INTO employees_local VALUES (2, 'Riya', 72000);
+```
+
+### Querying Created Tables
+
+```sql
+SELECT name, salary
+FROM employees_local
+ORDER BY salary DESC;
+```
+
+You can reference:
+- a managed table name (e.g. `employees_local`)
+- or a CSV file (e.g. `employees.csv`)
 
 ### Examples
 

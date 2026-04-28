@@ -55,11 +55,43 @@ class Parser:
             return False
         return self.current_token.type in token_types
     
-    def parse(self) -> SelectQuery:
-        """Parse a SELECT query"""
-        return self.parse_select_query()
+    def parse(self) -> ASTNode:
+        """Parse a single statement."""
+        statement = self.parse_statement()
+        self.expect(TokenType.EOF)
+        return statement
     
-    def parse_select_query(self) -> SelectQuery:
+    def parse_script(self) -> List[ASTNode]:
+        """Parse one or more statements separated by semicolons."""
+        queries: List[ASTNode] = []
+        
+        # Allow leading semicolons/newlines
+        while self.match(TokenType.SEMICOLON):
+            self.advance()
+        
+        while not self.match(TokenType.EOF):
+            queries.append(self.parse_statement())
+            
+            # Consume one or more semicolons between statements
+            while self.match(TokenType.SEMICOLON):
+                self.advance()
+        
+        self.expect(TokenType.EOF)
+        return queries
+    
+    def parse_statement(self) -> ASTNode:
+        """Parse one SQL statement based on leading keyword."""
+        if self.match(TokenType.SELECT):
+            return self.parse_select_query(expect_eof=False)
+        if self.match(TokenType.CREATE):
+            return self.parse_create_table_query()
+        if self.match(TokenType.INSERT):
+            return self.parse_insert_query()
+        
+        current = self.current_token.type.name if self.current_token else "EOF"
+        self.error(f"Expected statement (SELECT/CREATE/INSERT) but got {current}")
+    
+    def parse_select_query(self, expect_eof: bool = True) -> SelectQuery:
         """Parse: SELECT ... FROM ... [WHERE ...] [GROUP BY ...] [ORDER BY ...] [LIMIT ...]"""
         
         # SELECT keyword
@@ -118,8 +150,9 @@ class Parser:
             if not isinstance(limit, int):
                 self.error("LIMIT must be an integer")
         
-        # Expect EOF
-        self.expect(TokenType.EOF)
+        # Expect EOF for standalone parsing mode
+        if expect_eof:
+            self.expect(TokenType.EOF)
         
         return SelectQuery(
             columns=columns,
@@ -131,6 +164,48 @@ class Parser:
             limit=limit,
             distinct=distinct
         )
+    
+    def parse_create_table_query(self) -> CreateTableQuery:
+        """Parse: CREATE TABLE table_name (col_name type, ...)"""
+        self.expect(TokenType.CREATE)
+        self.expect(TokenType.TABLE)
+        table_name = self.expect(TokenType.IDENTIFIER).value
+        
+        self.expect(TokenType.LPAREN)
+        columns: List[ColumnDefinition] = []
+        
+        while True:
+            column_name = self.expect(TokenType.IDENTIFIER).value
+            type_token = self.expect(TokenType.IDENTIFIER)
+            data_type = str(type_token.value).upper()
+            columns.append(ColumnDefinition(name=column_name, data_type=data_type))
+            
+            if self.match(TokenType.COMMA):
+                self.advance()
+                continue
+            break
+        
+        self.expect(TokenType.RPAREN)
+        return CreateTableQuery(table_name=table_name, columns=columns)
+    
+    def parse_insert_query(self) -> InsertQuery:
+        """Parse: INSERT INTO table_name VALUES (val1, val2, ...)"""
+        self.expect(TokenType.INSERT)
+        self.expect(TokenType.INTO)
+        table_name = self.expect(TokenType.IDENTIFIER).value
+        self.expect(TokenType.VALUES)
+        self.expect(TokenType.LPAREN)
+        
+        values: List[ASTNode] = []
+        while True:
+            values.append(self.parse_expression())
+            if self.match(TokenType.COMMA):
+                self.advance()
+                continue
+            break
+        
+        self.expect(TokenType.RPAREN)
+        return InsertQuery(table_name=table_name, values=values)
     
     def parse_column_list(self) -> List[ColumnRef]:
         """Parse: column1 [AS alias], column2, ..."""
@@ -346,12 +421,20 @@ class Parser:
         self.error(f"Unexpected token: {self.current_token.type.name}")
 
 
-def parse_query(query_string: str) -> SelectQuery:
-    """Convenience function to parse a query string"""
+def parse_query(query_string: str) -> ASTNode:
+    """Convenience function to parse a single statement string."""
     lexer = Lexer(query_string)
     tokens = lexer.tokenize()
     parser = Parser(tokens)
     return parser.parse()
+
+
+def parse_queries(query_string: str) -> List[ASTNode]:
+    """Convenience function to parse one or more semicolon-separated queries."""
+    lexer = Lexer(query_string)
+    tokens = lexer.tokenize()
+    parser = Parser(tokens)
+    return parser.parse_script()
 
 
 if __name__ == "__main__":

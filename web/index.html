@@ -40,11 +40,6 @@
         </div>
         <div id="snippetList" class="list"></div>
       </section>
-
-      <section class="panel">
-        <h2>History</h2>
-        <div id="historyList" class="list"></div>
-      </section>
     </aside>
 
     <main class="workspace">
@@ -73,6 +68,11 @@
           <button class="tab-btn" data-tab="codeTab">Generated Python</button>
           <button class="tab-btn" data-tab="astTab">AST</button>
           <button class="tab-btn" data-tab="tokensTab">Tokens</button>
+        </div>
+        <div id="statementBar" class="statement-bar hidden">
+          <label for="statementSelect" class="small">Statement</label>
+          <select id="statementSelect"></select>
+          <span id="statementStatus" class="small muted"></span>
         </div>
 
         <div class="tab-panel active" id="resultsTab">
@@ -108,7 +108,22 @@
         </div>
 
         <div class="tab-panel" id="astTab">
-          <pre id="astOutput" class="pre-wrap"></pre>
+          <div class="ast-toolbar">
+            <input id="astSearchInput" type="text" placeholder="Search AST node, field, or value">
+            <button id="astExpandBtn" class="ghost-btn">Expand All</button>
+            <button id="astCollapseBtn" class="ghost-btn">Collapse All</button>
+            <button id="astToggleRawBtn" class="ghost-btn">Show Raw</button>
+          </div>
+          <div id="astVisualWrap" class="ast-layout">
+            <div id="astTreeView" class="ast-tree"></div>
+            <aside class="ast-details">
+              <div class="small muted">Selected Node</div>
+              <div id="astDetailsName" class="ast-details-name">None</div>
+              <div id="astDetailsPath" class="ast-details-path muted small">Path: -</div>
+              <pre id="astDetailsPayload" class="pre-wrap ast-details-payload"></pre>
+            </aside>
+          </div>
+          <pre id="astOutput" class="pre-wrap ast-raw hidden"></pre>
         </div>
 
         <div class="tab-panel" id="tokensTab">

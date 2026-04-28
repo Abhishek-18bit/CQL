@@ -11,6 +11,11 @@ from typing import List, Optional
 
 class TokenType(Enum):
     # Keywords
+    CREATE = auto()
+    TABLE = auto()
+    INSERT = auto()
+    INTO = auto()
+    VALUES = auto()
     SELECT = auto()
     FROM = auto()
     WHERE = auto()
@@ -52,6 +57,7 @@ class TokenType(Enum):
     
     # Delimiters
     COMMA = auto()
+    SEMICOLON = auto()
     LPAREN = auto()
     RPAREN = auto()
     DOT = auto()
@@ -86,6 +92,11 @@ class Lexer:
         
         # Keywords mapping
         self.keywords = {
+            'CREATE': TokenType.CREATE,
+            'TABLE': TokenType.TABLE,
+            'INSERT': TokenType.INSERT,
+            'INTO': TokenType.INTO,
+            'VALUES': TokenType.VALUES,
             'SELECT': TokenType.SELECT,
             'FROM': TokenType.FROM,
             'WHERE': TokenType.WHERE,
@@ -266,6 +277,7 @@ class Lexer:
                 '*': TokenType.MULTIPLY,
                 '/': TokenType.DIVIDE,
                 ',': TokenType.COMMA,
+                ';': TokenType.SEMICOLON,
                 '(': TokenType.LPAREN,
                 ')': TokenType.RPAREN,
                 '.': TokenType.DOT,
