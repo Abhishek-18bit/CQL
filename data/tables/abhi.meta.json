@@ -1,0 +1,17 @@
+{
+  "table": "abhi",
+  "columns": [
+    {
+      "name": "name",
+      "data_type": "TEXT"
+    },
+    {
+      "name": "age",
+      "data_type": "INT"
+    },
+    {
+      "name": "salary",
+      "data_type": "INT"
+    }
+  ]
+}
