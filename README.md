@@ -93,6 +93,12 @@ Then open:
 http://127.0.0.1:8000
 ```
 
+## Deployment
+
+The app is deployment-friendly through Docker and listens on `HOST` and `PORT` environment variables when provided.
+
+See [`DEPLOYMENT.md`](DEPLOYMENT.md) for Docker, Render, Fly.io, and Railway setup notes.
+
 ## Query Syntax
 
 ### SELECT Statement

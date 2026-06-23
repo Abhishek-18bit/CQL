@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -30,8 +31,22 @@ from table_store import create_table, insert_into, resolve_select_source
 
 ROOT_DIR = Path(__file__).resolve().parent
 WEB_DIR = ROOT_DIR / "web"
-DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 8000
+
+
+def _default_host() -> str:
+    if os.getenv("HOST"):
+        return os.environ["HOST"]
+    if os.getenv("PORT"):
+        return "0.0.0.0"
+    return "127.0.0.1"
+
+
+def _default_port() -> int:
+    port_value = os.getenv("PORT", "8000")
+    try:
+        return int(port_value)
+    except ValueError:
+        return 8000
 
 
 @dataclass
@@ -553,14 +568,21 @@ class WebHandler(BaseHTTPRequestHandler):
 
 
 def main():
-    host = DEFAULT_HOST
-    port = DEFAULT_PORT
+    host = _default_host()
+    port = _default_port()
 
     if len(sys.argv) >= 2:
-        try:
-            port = int(sys.argv[1])
-        except ValueError:
-            print(f"Invalid port '{sys.argv[1]}', using {DEFAULT_PORT}.")
+        if len(sys.argv) == 2:
+            try:
+                port = int(sys.argv[1])
+            except ValueError:
+                host = sys.argv[1]
+        else:
+            host = sys.argv[1]
+            try:
+                port = int(sys.argv[2])
+            except ValueError:
+                print(f"Invalid port '{sys.argv[2]}', using {port}.")
 
     if not WEB_DIR.exists():
         raise FileNotFoundError(f"Missing web directory: {WEB_DIR}")
